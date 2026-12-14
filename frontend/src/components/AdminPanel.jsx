@@ -46,6 +46,7 @@ import MicrosoftSignIn from './MicrosoftSignIn.jsx';
 import GoogleSignIn from './GoogleSignIn.jsx';
 import { describeAccountError } from '../utils/accountErrors.js';
 import { detectProvider } from '../utils/providerDetect.js';
+import { guessMailServers } from '../utils/mailServerGuess.js';
 import { formatRelativeTime, daysSince } from '../utils/relativeTime.js';
 import { formatDateTime, formatDay, formatTime } from '../utils/formatDate.js';
 import { htmlLang } from '../utils/browserLanguage.js';
@@ -115,6 +116,13 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
 
   const isEdit = !!initial?.id;
   const signedInWith = isEdit && OAUTH_PROVIDERS.has(initial?.oauth_provider) ? initial.oauth_provider : null;
+  // Servers guessed from the address, for a domain the presets do not cover: the form opens
+  // with imap.<domain> and smtp.<domain> filled in, so adding a mailbox on a hosting panel needs
+  // the address and the password only. The last guess is kept so a corrected domain replaces it
+  // without overwriting a host the user typed.
+  const presetHosts = prefill?.preset && PRESETS[prefill.preset]?.imap_host;
+  const guess = !initial && !presetHosts && prefill?.email ? guessMailServers(prefill.email) : null;
+  const guessed = useRef(guess);
   const [form, setForm] = useState(() => initial || {
     name: '', email_address: prefill?.email || '', color: '#6366f1', protocol: 'imap',
     imap_host: '', imap_port: 993, imap_skip_tls_verify: false,
@@ -122,7 +130,8 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
     smtp_auth_user: '', smtp_auth_pass: '',
     auth_user: prefill?.email || '', auth_pass: '', categorization_enabled: false, antispam_enabled: false,
     trusted_authserv_id: '',
-    ...(prefill?.preset && PRESETS[prefill.preset]?.imap_host ? { ...PRESETS[prefill.preset], label: undefined } : {}),
+    ...(presetHosts ? { ...PRESETS[prefill.preset], label: undefined } : {}),
+    ...(guess || {}),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -192,10 +201,23 @@ function AccountForm({ initial, onSave, onCancel, prefill, onMicrosoftSignIn, on
   // The login follows the address (which is what it usually is) until the user edits the
   // login itself, so correcting a prefilled address does not leave the old one as the login.
   const [authUserEdited, setAuthUserEdited] = useState(false);
-  const setEmail = (value) => setForm(f => ({
-    ...f, email_address: value,
-    ...(!isEdit && !authUserEdited && (!f.auth_user || f.auth_user === f.email_address) ? { auth_user: value } : {}),
-  }));
+  const setEmail = (value) => setForm(f => {
+    const next = {
+      ...f, email_address: value,
+      ...(!isEdit && !authUserEdited && (!f.auth_user || f.auth_user === f.email_address) ? { auth_user: value } : {}),
+    };
+    const guess = !isEdit ? guessMailServers(value) : null;
+    if (guess) {
+      const prev = guessed.current;
+      const untouched = (host, key) => !host || host === prev?.[key];
+      if (untouched(f.imap_host, 'imap_host') && untouched(f.smtp_host, 'smtp_host')) {
+        next.imap_host = guess.imap_host;
+        next.smtp_host = guess.smtp_host;
+        guessed.current = guess;
+      }
+    }
+    return next;
+  });
 
   const handlePreset = (key) => {
     const p = PRESETS[key];

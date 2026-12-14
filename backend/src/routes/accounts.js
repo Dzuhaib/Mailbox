@@ -6,6 +6,7 @@ import { imapManager } from '../index.js';
 import { encrypt } from '../services/encryption.js';
 import { sanitizeSignature } from '../services/emailSanitizer.js';
 import { validateHost } from '../services/hostValidation.js';
+import { guessMailServers } from '../services/mailServerGuess.js';
 import { getConnectionPolicy } from '../services/connectionPolicy.js';
 import { normalizeAuthservId } from '../services/spamParser.js';
 import { pluginRegistry } from '../plugins/registry.js';
@@ -177,16 +178,25 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Sender name cannot contain control characters' });
   }
 
+  // A request that names only the address and the password gets imap.<domain> and smtp.<domain>
+  // on the standard ports, which is what a mailbox on a hosting panel uses. Anything the request
+  // does state wins, so this only fills what would otherwise be empty.
+  const guessed = protocol === 'imap' ? guessMailServers(email_address) : null;
+  const imapHost = imap_host || guessed?.imap_host || null;
+  const imapPort = imap_host ? imap_port : (guessed?.imap_port ?? imap_port);
+  const smtpHost = smtp_host || guessed?.smtp_host || null;
+  const smtpPort = smtp_host ? smtp_port : (guessed?.smtp_port ?? smtp_port);
+
   const policy = await getConnectionPolicy();
 
-  if (imap_host) {
-    const err = (await validateHost(imap_host, { allowPrivate: policy.allowPrivateHosts }))
-      || (!policy.allowNonstandardPorts && validatePort(imap_port, ALLOWED_IMAP_PORTS));
+  if (imapHost) {
+    const err = (await validateHost(imapHost, { allowPrivate: policy.allowPrivateHosts }))
+      || (!policy.allowNonstandardPorts && validatePort(imapPort, ALLOWED_IMAP_PORTS));
     if (err) return res.status(400).json({ error: `IMAP: ${err}` });
   }
-  if (smtp_host) {
-    const err = (await validateHost(smtp_host, { allowPrivate: policy.allowPrivateHosts }))
-      || (!policy.allowNonstandardPorts && validatePort(smtp_port, ALLOWED_SMTP_PORTS));
+  if (smtpHost) {
+    const err = (await validateHost(smtpHost, { allowPrivate: policy.allowPrivateHosts }))
+      || (!policy.allowNonstandardPorts && validatePort(smtpPort, ALLOWED_SMTP_PORTS));
     if (err) return res.status(400).json({ error: `SMTP: ${err}` });
   }
 
@@ -201,7 +211,7 @@ router.post('/', async (req, res) => {
       RETURNING *
     `, [
       req.session.userId, name, sender_name || null, email_address, color, protocol,
-      imap_host, imap_port, Number(imap_port) % 1000 === 993, !!imap_skip_tls_verify, smtp_host, smtp_port, smtp_tls,
+      imapHost, imapPort, Number(imapPort) % 1000 === 993, !!imap_skip_tls_verify, smtpHost, smtpPort, smtp_tls,
       auth_user, encrypt(auth_pass), smtp_auth_user || null, encrypt(smtp_auth_pass) || null,
       sanitizeSignature(signature) || null, signature_enabled !== false, iconValue
     ]);

@@ -189,11 +189,37 @@ describe('address detection on Continue', () => {
     assert.equal(doc.querySelector('input[placeholder="admin.accounts.imapHostPh"]').value, 'imap.gmail.com');
   });
 
-  test('any other address opens the IMAP form with the address and no server', async () => {
+  // A domain with no preset most likely has its mail on imap.<domain> / smtp.<domain>, which is
+  // what a hosting panel hands out. Guessing it means the address and password are enough.
+  test('any other address opens the IMAP form with the servers its domain implies', async () => {
     await openAdd('builtin');
     await typeAndContinue('maria@contoso.example');
     assert.equal(doc.querySelector('input[placeholder="admin.accounts.emailPh"]').value, 'maria@contoso.example');
-    assert.equal(doc.querySelector('input[placeholder="admin.accounts.imapHostPh"]').value, '');
+    assert.equal(doc.querySelector('input[placeholder="admin.accounts.imapHostPh"]').value, 'imap.contoso.example');
+    assert.equal(doc.querySelector('input[placeholder="admin.accounts.smtpHostPh"]').value, 'smtp.contoso.example');
+  });
+
+  test('a corrected domain replaces the guessed servers', async () => {
+    await openAdd('builtin');
+    await click(tile('other'));
+    const email = doc.querySelector('input[placeholder="admin.accounts.emailPh"]');
+    const imap = doc.querySelector('input[placeholder="admin.accounts.imapHostPh"]');
+    await setValue(email, 'maria@contoso.example');
+    assert.equal(imap.value, 'imap.contoso.example');
+    await setValue(email, 'maria@fabrikam.example');
+    assert.equal(imap.value, 'imap.fabrikam.example');
+    assert.equal(doc.querySelector('input[placeholder="admin.accounts.smtpHostPh"]').value, 'smtp.fabrikam.example');
+  });
+
+  test('a server typed by hand survives a later change of address', async () => {
+    await openAdd('builtin');
+    await click(tile('other'));
+    const email = doc.querySelector('input[placeholder="admin.accounts.emailPh"]');
+    const imap = doc.querySelector('input[placeholder="admin.accounts.imapHostPh"]');
+    await setValue(email, 'maria@contoso.example');
+    await setValue(imap, 'mail.contoso.example');
+    await setValue(email, 'maria@fabrikam.example');
+    assert.equal(imap.value, 'mail.contoso.example');
   });
 
   test('the login follows a corrected address until it is edited itself', async () => {
