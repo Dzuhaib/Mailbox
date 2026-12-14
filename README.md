@@ -120,6 +120,10 @@ with GTD off behave exactly as before.
 
 There are three ways to run MailFlow. The pre-built image method is recommended for most users.
 
+**New here?** [GETTING-STARTED.md](GETTING-STARTED.md) walks through it in plain steps: start a copy,
+make your account, and open your mailbox. To hand a copy to someone else, see
+[Handing a copy to someone else](#handing-a-copy-to-someone-else).
+
 ---
 
 ## Option A — Pre-built images (recommended)
@@ -181,7 +185,9 @@ settings panel → Users tab.
 ### 5. Add your email accounts
 
 In the settings panel → Accounts → Add Account.
-Select a preset (Gmail, iCloud) or Custom for any IMAP server.
+Type the address and continue: Gmail, Yahoo and iCloud get their preset, a domain on a
+hosting panel gets `imap.<domain>` and `smtp.<domain>` filled in, and any other server can be
+typed over it. Then enter the mailbox password — nothing else is normally needed.
 
 ### Updating
 
@@ -258,7 +264,9 @@ settings panel → Users tab.
 ### 5. Add your email accounts
 
 In the settings panel → Accounts → Add Account.
-Select a preset (Gmail, iCloud) or Custom for any IMAP server.
+Type the address and continue: Gmail, Yahoo and iCloud get their preset, a domain on a
+hosting panel gets `imap.<domain>` and `smtp.<domain>` filled in, and any other server can be
+typed over it. Then enter the mailbox password — nothing else is normally needed.
 
 ---
 
@@ -423,6 +431,71 @@ sudo systemctl restart mailflow   # or: pm2 restart mailflow
 
 ---
 
+## Handing a copy to someone else
+
+Someone cloning this repository runs their own instance, with its own database, its own secrets
+and their own mail passwords. Nothing in the repository or in your `.env` travels with it: the
+clone starts with an empty database and no accounts. The whole path, for a copy running on
+their own computer:
+
+1. **Install Docker** (with Compose), then clone and enter the folder:
+
+   ```bash
+   git clone https://github.com/maathimself/mailflow.git mailflow
+   cd mailflow
+   ```
+
+2. **Write the config.** One command fills in every required value:
+
+   ```bash
+   node scripts/first-run.mjs
+   ```
+
+   It writes `.env` with a generated `SESSION_SECRET`, `DB_PASSWORD` and `ENCRYPTION_KEY`, sets
+   `APP_URL=https://localhost`, and never overwrites an existing `.env`. To choose the values
+   yourself instead, `cp .env.example .env` and fill in these four:
+
+   | Variable | Value |
+   |---|---|
+   | `APP_URL` | `https://localhost` for a local copy, the public URL otherwise |
+   | `SESSION_SECRET` | `openssl rand -hex 32` |
+   | `DB_PASSWORD` | `openssl rand -hex 16` |
+   | `ENCRYPTION_KEY` | `openssl rand -hex 32` |
+
+   Without `openssl` (on Windows, say), `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+   prints a value of the same shape for `SESSION_SECRET` and `ENCRYPTION_KEY`.
+
+   `ENCRYPTION_KEY` encrypts the stored mailbox passwords. Every install has its own: a key from
+   somewhere else cannot read this database, and changing it makes the stored passwords
+   unreadable, so they have to be entered again.
+
+3. **Start it and open it:**
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   The first build takes a few minutes. Open `https://localhost`. The certificate is self-signed
+   and covers `localhost` and `127.0.0.1`, so the browser warns once — accept it and continue.
+   Ports 443 and 80 have to be free; `APP_PORT` and `APP_HTTP_PORT` in `.env` move them.
+
+4. **Register.** The first account to register becomes the admin. Afterwards, close open
+   registration under Settings → Users so nobody else can sign up.
+
+5. **Add the mailbox.** Settings → Accounts → Add account, type the address, continue, then
+   enter the mailbox password. A domain with no preset arrives with `imap.<domain>` and
+   `smtp.<domain>` already filled in, so an address on the same mail server as your own needs
+   nothing typed beyond the address and the password. That password is the one from the mail
+   host's control panel, not a MailFlow password.
+
+Two separate copies share nothing, so a friend running their own needs neither your
+`ENCRYPTION_KEY` nor a copy of your database. Joining one instance instead of running a copy is
+the opposite: whoever administers that instance holds the key to every stored mailbox password
+and to the database behind it, which is fine for accounts one person owns and not for accounts
+that belong to different people.
+
+---
+
 ## Email Provider Setup
 
 ### Gmail
@@ -543,6 +616,12 @@ Then follow the steps for your account type:
 
 Any standard IMAP/SMTP server works. Use port 993 for IMAP (TLS) and
 587 (STARTTLS) or 465 (TLS) for SMTP.
+
+**You usually do not have to type any of it.** An address on a domain with no preset opens the
+form with `imap.<domain>` and `smtp.<domain>` on 993 and 587 already filled in, which is what
+cPanel, Plesk and most self-hosted mail servers hand out, so the address and the password are
+enough. The servers stay editable, and a connection that cannot be made fails with the server's
+own error rather than being stored as working.
 
 ### Exchange with ActiveSync only (third-party bridge)
 

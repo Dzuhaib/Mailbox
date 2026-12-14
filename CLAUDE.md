@@ -100,6 +100,10 @@ and the directory layout. When it is ambiguous, ask rather than guess.
 
 Node 22 (`.nvmrc`).
 
+A fresh clone has no `.env`, and the backend exits without one. `node scripts/first-run.mjs`
+writes it with generated secrets and never overwrites an existing file; it is what a new
+install runs before `docker compose up -d --build`.
+
 ```bash
 cd backend
 npm test              # vitest
